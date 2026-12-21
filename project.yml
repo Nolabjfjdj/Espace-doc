@@ -15,6 +15,8 @@ targets:
     platform: iOS
     sources:
       - path: EspaceDoc
+        excludes:
+          - FileProvider
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fr.nolabjfjdj.espacedoc
@@ -22,3 +24,16 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
+  EspaceDocFileProvider:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: EspaceDoc/FileProvider
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.nolabjfjdj.espacedoc.fileprovider
+        INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier: com.apple.fileprovider-nonui
+        INFOPLIST_KEY_NSExtension_NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).FileProviderExtension"
+        GENERATE_INFOPLIST_FILE: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
