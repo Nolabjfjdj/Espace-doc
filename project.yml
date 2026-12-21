@@ -1,0 +1,24 @@
+name: EspaceDoc
+options:
+  bundleIdPrefix: fr.nolabjfjdj
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  EspaceDoc:
+    type: application
+    platform: iOS
+    sources:
+      - path: EspaceDoc
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.nolabjfjdj.espacedoc
+        INFOPLIST_KEY_CFBundleDisplayName: Espace documentaire
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
