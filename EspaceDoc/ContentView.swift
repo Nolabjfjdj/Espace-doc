@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ContentView: View {
+    let registrationMessage: String
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 12) {
@@ -12,7 +14,7 @@ struct ContentView: View {
                     .font(.title2)
                     .fontWeight(.semibold)
 
-                Text("La connexion au stockage sera disponible dans une prochaine étape.")
+                Text(registrationMessage)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             }
@@ -23,5 +25,5 @@ struct ContentView: View {
 }
 
 #Preview {
-    ContentView()
+    ContentView(registrationMessage: "Aperçu")
 }
