@@ -8,6 +8,7 @@ Cette cible Android est indépendante de la cible iOS existante.
 - Indique si Android signale chaque application comme installée sur le stockage interne ou externe.
 - Ouvre la page système de chaque application pour consulter ses informations et utiliser les actions que Horizon OS autorise, dont le déplacement éventuel vers un stockage externe.
 - Permet de sélectionner un APK et de transmettre le fichier à l’installateur système Android.
+- Permet d’importer un fichier `rclone.conf`, d’en détecter les sections remotes et de conserver son contenu chiffré localement avec une clé Android Keystore (AES-GCM).
 - Permet de choisir un dossier local ou USB avec le sélecteur Android, de conserver l’autorisation après redémarrage, de naviguer dans les sous-dossiers, d’afficher les fichiers et d’ouvrir les fichiers compatibles.
 - Déclare `android:installLocation="auto"` pour que le système puisse choisir un emplacement pris en charge pour Espace documentaire elle-même.
 
