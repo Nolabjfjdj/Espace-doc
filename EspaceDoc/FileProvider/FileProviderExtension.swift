@@ -1,14 +1,20 @@
 import FileProvider
 import Foundation
+import UniformTypeIdentifiers
 
 final class FileProviderExtension: NSFileProviderExtension {
-    override func enumerator(for containerItemIdentifier: NSFileProviderItemIdentifier) throws -> NSFileProviderEnumerator? {
+    override func enumerator(for containerItemIdentifier: NSFileProviderItemIdentifier) throws -> NSFileProviderEnumerator {
         FileProviderEnumerator()
     }
 
     override func item(for identifier: NSFileProviderItemIdentifier) throws -> NSFileProviderItem {
         if identifier == .rootContainer {
-            return FileProviderItem(identifier: .rootContainer, parentIdentifier: .rootContainer, filename: "Espace documentaire", isDirectory: true)
+            return FileProviderItem(
+                identifier: .rootContainer,
+                parentIdentifier: .rootContainer,
+                filename: "Espace documentaire",
+                isDirectory: true
+            )
         }
 
         throw NSFileProviderError(.noSuchItem)
@@ -19,7 +25,7 @@ final class FileProviderExtension: NSFileProviderExtension {
     }
 }
 
-private struct FileProviderItem: NSFileProviderItem {
+private final class FileProviderItem: NSObject, NSFileProviderItem {
     let itemIdentifier: NSFileProviderItemIdentifier
     let parentItemIdentifier: NSFileProviderItemIdentifier
     let filename: String
@@ -27,13 +33,21 @@ private struct FileProviderItem: NSFileProviderItem {
     let capabilities: NSFileProviderItemCapabilities
     let contentType: UTType
 
-    init(identifier: NSFileProviderItemIdentifier, parentIdentifier: NSFileProviderItemIdentifier, filename: String, isDirectory: Bool) {
+    init(
+        identifier: NSFileProviderItemIdentifier,
+        parentIdentifier: NSFileProviderItemIdentifier,
+        filename: String,
+        isDirectory: Bool
+    ) {
         itemIdentifier = identifier
         parentItemIdentifier = parentIdentifier
         self.filename = filename
         typeIdentifier = isDirectory ? "public.folder" : "public.data"
         contentType = isDirectory ? .folder : .data
-        capabilities = isDirectory ? [.allowsReading, .allowsContentEnumerating] : [.allowsReading]
+        capabilities = isDirectory
+            ? [.allowsReading, .allowsContentEnumerating]
+            : [.allowsReading]
+        super.init()
     }
 }
 
