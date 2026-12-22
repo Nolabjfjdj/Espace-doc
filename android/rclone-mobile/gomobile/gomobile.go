@@ -1,7 +1,7 @@
 package gomobile
 
 import (
-	"github.com/rclone/rclone/fs/config/configfile"
+	"github.com/rclone/rclone/fs/config"
 	"github.com/rclone/rclone/librclone/librclone"
 
 	_ "github.com/rclone/rclone/backend/all"
@@ -10,11 +10,11 @@ import (
 )
 
 func RcloneInitialize(configPath string) string {
-	if err := configfile.SetConfigPath(configPath); err != nil {
+	if err := config.SetConfigPath(configPath); err != nil {
 		return err.Error()
 	}
 	librclone.Initialize()
-	configfile.LoadedData()
+	config.LoadedData()
 	return ""
 }
 
