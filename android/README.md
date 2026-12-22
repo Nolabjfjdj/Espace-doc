@@ -5,6 +5,7 @@ Cette cible Android est indépendante de la cible iOS existante.
 ## Première version
 
 - Liste les applications utilisateur installées sur le Quest.
+- Indique si Android signale chaque application comme installée sur le stockage interne ou externe.
 - Ouvre la page système de chaque application pour consulter ses informations et utiliser les actions que Horizon OS autorise, dont le déplacement éventuel vers un stockage externe.
 - Permet de sélectionner un APK et de transmettre le fichier à l’installateur système Android.
 - Déclare `android:installLocation="auto"` pour que le système puisse choisir un emplacement pris en charge pour Espace documentaire elle-même.
@@ -13,7 +14,7 @@ Cette cible Android est indépendante de la cible iOS existante.
 
 Un dossier MEGA ou rclone crypt n’est pas un volume de stockage Android adoptable. Les applications ne peuvent donc pas être exécutées directement depuis le cloud. Le Package Manager décide du volume d’installation parmi ceux que le système reconnaît. Le déplacement d’une application existante dépend de son manifeste, du volume disponible et des règles du système.
 
-La liste affiche volontairement « Taille non disponible » pour le moment : le calcul fiable de la taille des applications n’est pas encore implémenté.
+L’indication interne/externe provient du statut communiqué par Android et ne garantit pas qu’un déplacement soit autorisé. La liste affiche encore « Taille non disponible » : le calcul des tailles d’applications n’est pas implémenté.
 
 ## Compilation
 
@@ -26,4 +27,4 @@ cd android
 gradle :app:assembleDebug
 ```
 
-Le build actuel est une première base Android. La connexion MEGA, rclone crypt, la navigation dans les dossiers distants et le téléchargement des APK depuis le cloud restent à intégrer.
+La connexion MEGA, rclone crypt, la navigation dans les dossiers distants et le téléchargement des APK depuis le cloud restent à intégrer.
