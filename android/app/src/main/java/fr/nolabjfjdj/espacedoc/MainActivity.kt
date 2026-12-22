@@ -1,10 +1,12 @@
 package fr.nolabjfjdj.espacedoc
 
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -32,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 data class InstalledApp(
@@ -39,6 +43,13 @@ data class InstalledApp(
     val packageName: String,
     val sizeHint: String,
     val storageLocation: String
+)
+
+data class LocalEntry(
+    val name: String,
+    val mimeType: String,
+    val size: String,
+    val uri: Uri
 )
 
 class MainActivity : ComponentActivity() {
@@ -49,7 +60,11 @@ class MainActivity : ComponentActivity() {
                 QuestHome(
                     loadApps = ::loadInstalledApps,
                     openAppSettings = ::openAppSettings,
-                    installApk = ::installApk
+                    installApk = ::installApk,
+                    loadSavedTree = ::loadSavedTree,
+                    saveTree = ::saveTree,
+                    loadTreeEntries = ::loadTreeEntries,
+                    openLocalFile = ::openLocalFile
                 )
             }
         }
@@ -88,6 +103,80 @@ class MainActivity : ComponentActivity() {
         }
         startActivity(intent)
     }
+
+    private fun loadSavedTree(): Uri? {
+        val value = getSharedPreferences("storage", Context.MODE_PRIVATE)
+            .getString("tree_uri", null) ?: return null
+        return runCatching { Uri.parse(value) }.getOrNull()
+    }
+
+    private fun saveTree(uri: Uri) {
+        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        getSharedPreferences("storage", Context.MODE_PRIVATE)
+            .edit()
+            .putString("tree_uri", uri.toString())
+            .apply()
+    }
+
+    private fun loadTreeEntries(treeUri: Uri): List<LocalEntry> {
+        return runCatching {
+            val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
+            val result = mutableListOf<LocalEntry>()
+            contentResolver.query(
+                childrenUri,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_SIZE
+                ),
+                null,
+                null,
+                "${DocumentsContract.Document.COLUMN_DISPLAY_NAME} COLLATE NOCASE ASC"
+            )?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
+                while (cursor.moveToNext()) {
+                    val documentId = cursor.getString(idColumn)
+                    val name = cursor.getString(nameColumn) ?: "Sans nom"
+                    val mime = cursor.getString(mimeColumn) ?: "application/octet-stream"
+                    val size = if (cursor.isNull(sizeColumn)) "" else formatSize(cursor.getLong(sizeColumn))
+                    result.add(
+                        LocalEntry(
+                            name = name,
+                            mimeType = mime,
+                            size = size,
+                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+                        )
+                    )
+                }
+            }
+            result
+        }.getOrDefault(emptyList())
+    }
+
+    private fun formatSize(bytes: Long): String {
+        if (bytes < 1024) return "$bytes o"
+        val units = listOf("Ko", "Mo", "Go", "To")
+        var value = bytes.toDouble()
+        var unit = -1
+        do {
+            value /= 1024.0
+            unit++
+        } while (value >= 1024 && unit < units.lastIndex)
+        return String.format("%.1f %s", value, units[unit])
+    }
+
+    private fun openLocalFile(uri: Uri, mimeType: String) {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(intent)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,10 +184,17 @@ class MainActivity : ComponentActivity() {
 private fun QuestHome(
     loadApps: () -> List<InstalledApp>,
     openAppSettings: (String) -> Unit,
-    installApk: (Uri) -> Unit
+    installApk: (Uri) -> Unit,
+    loadSavedTree: () -> Uri?,
+    saveTree: (Uri) -> Unit,
+    loadTreeEntries: (Uri) -> List<LocalEntry>,
+    openLocalFile: (Uri, String) -> Unit
 ) {
     var apps by remember { mutableStateOf(loadApps()) }
     var status by remember { mutableStateOf("Choisis un APK pour lancer l’installation système.") }
+    var selectedTree by remember { mutableStateOf(loadSavedTree()) }
+    var localEntries by remember { mutableStateOf(selectedTree?.let(loadTreeEntries) ?: emptyList()) }
+    var folderStatus by remember { mutableStateOf("Aucun dossier sélectionné.") }
 
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -110,65 +206,136 @@ private fun QuestHome(
         }
     }
 
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                saveTree(uri)
+                selectedTree = uri
+                localEntries = loadTreeEntries(uri)
+                folderStatus = "Dossier autorisé. Accès conservé après redémarrage."
+            }.onFailure {
+                folderStatus = "Impossible d’enregistrer ce dossier : ${it.localizedMessage}"
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("Espace documentaire") })
         }
     ) { padding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("Meta Quest", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "Gestion des applications du casque et installation de fichiers APK.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.InstallMobile, contentDescription = null)
-                        Text(" Installer une application", style = MaterialTheme.typography.titleMedium)
+            item {
+                Text("Meta Quest", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Gestion des applications et accès aux fichiers locaux du casque.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.InstallMobile, contentDescription = null)
+                            Text(" Installer une application", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text("Sélectionne un APK depuis un emplacement accessible au casque. Android gère ensuite l’installation et le choix du stockage.")
+                        Button(onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) }) {
+                            Text("Choisir un fichier APK")
+                        }
+                        Text(status, style = MaterialTheme.typography.bodySmall)
                     }
-                    Text("Sélectionne un APK depuis un emplacement accessible au casque. Android gère ensuite l’installation et le choix du stockage.")
-                    Button(onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) }) {
-                        Text("Choisir un fichier APK")
-                    }
-                    Text(status, style = MaterialTheme.typography.bodySmall)
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Applications installées", style = MaterialTheme.typography.titleLarge)
-                Button(onClick = { apps = loadApps() }) {
-                    Text("Actualiser")
-                }
-            }
-
-            if (apps.isEmpty()) {
-                Text("Aucune application utilisateur détectée.")
-            } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(apps, key = { it.packageName }) { app ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { openAppSettings(app.packageName) }
-                        ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(app.label, style = MaterialTheme.typography.titleMedium)
-                                Text(app.packageName, style = MaterialTheme.typography.bodySmall)
-                                Text(app.storageLocation, style = MaterialTheme.typography.bodyMedium)
-                                Text(app.sizeHint, style = MaterialTheme.typography.bodySmall)
-                                Text("Ouvrir les paramètres de l’application", style = MaterialTheme.typography.labelMedium)
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null)
+                            Text(" Accès aux fichiers locaux", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text("Autorise un dossier du casque ou d’un stockage USB pour afficher ses fichiers.")
+                        Button(onClick = { folderPicker.launch(selectedTree) }) {
+                            Text(if (selectedTree == null) "Choisir un dossier" else "Changer de dossier")
+                        }
+                        Text(folderStatus, style = MaterialTheme.typography.bodySmall)
+                        selectedTree?.let {
+                            Text("Dossier sélectionné", style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = { localEntries = loadTreeEntries(it) }) {
+                                Text("Actualiser les fichiers")
                             }
                         }
+                    }
+                }
+            }
+
+            item {
+                Text("Fichiers du dossier", style = MaterialTheme.typography.titleLarge)
+            }
+
+            if (selectedTree == null) {
+                item { Text("Choisis un dossier pour afficher son contenu.") }
+            } else if (localEntries.isEmpty()) {
+                item { Text("Aucun fichier visible dans ce dossier, ou le fournisseur ne renvoie aucun élément.") }
+            } else {
+                items(localEntries, key = { it.uri.toString() }) { entry ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (entry.mimeType != DocumentsContract.Document.MIME_TYPE_DIR) {
+                                runCatching { openLocalFile(entry.uri, entry.mimeType) }
+                                    .onFailure { folderStatus = "Impossible d’ouvrir le fichier : ${it.localizedMessage}" }
+                            }
+                        }
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(entry.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                if (entry.mimeType == DocumentsContract.Document.MIME_TYPE_DIR) "Dossier" else entry.mimeType,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (entry.size.isNotBlank()) {
+                                Text(entry.size, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Applications installées", style = MaterialTheme.typography.titleLarge)
+                    Button(onClick = { apps = loadApps() }) {
+                        Text("Actualiser")
+                    }
+                }
+            }
+
+            items(apps, key = { it.packageName }) { app ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { openAppSettings(app.packageName) }
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(app.label, style = MaterialTheme.typography.titleMedium)
+                        Text(app.packageName, style = MaterialTheme.typography.bodySmall)
+                        Text(app.storageLocation, style = MaterialTheme.typography.bodyMedium)
+                        Text(app.sizeHint, style = MaterialTheme.typography.bodySmall)
+                        Text("Ouvrir les paramètres de l’application", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
