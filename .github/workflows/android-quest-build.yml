@@ -25,6 +25,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ndk;27.2.12479018
+
+      - name: Build rclone Android library
+        working-directory: android/rclone-mobile
+        env:
+          ANDROID_NDK_HOME: ${{env.ANDROID_HOME}}/ndk/27.2.12479018
+        run: |
+          go mod tidy
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          go install golang.org/x/mobile/cmd/gobind@latest
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          gomobile init
+          mkdir -p ../app/libs
+          gomobile bind -v -target=android -androidapi 29 -javapkg=fr.nolabjfjdj.espacedoc -o ../app/libs/rclone.aar ./gomobile
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
