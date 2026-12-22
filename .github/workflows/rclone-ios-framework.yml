@@ -34,7 +34,7 @@ jobs:
           git --version
 
       - name: Build rclone iOS framework
-        run: ./scripts/build-rclone-ios.sh
+        run: bash ./scripts/build-rclone-ios.sh
 
       - name: Upload RcloneKit framework
         uses: actions/upload-artifact@v4
