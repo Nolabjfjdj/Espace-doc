@@ -169,7 +169,7 @@ class MainActivity : ComponentActivity() {
             val error = Gomobile.rcloneInitialize(file.absolutePath)
             if (!error.isNullOrBlank()) throw IllegalStateException(error)
             val version = Gomobile.rcloneRPC("core/version", "{}")
-            if (version.status != 200) throw IllegalStateException(version.output)
+            if (version.status != 200L) throw IllegalStateException(version.output)
             rcloneInitialized = true
         } finally {
             file.delete()
@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
         val request = JSONObject().put("fs", "$remoteName:").put("remote", remotePath)
             .put("opt", JSONObject().put("recurse", false))
         val response = Gomobile.rcloneRPC("operations/list", request.toString())
-        if (response.status != 200) throw IllegalStateException(response.output)
+        if (response.status != 200L) throw IllegalStateException(response.output)
         val items = JSONObject(response.output).optJSONArray("list") ?: JSONArray()
         return (0 until items.length()).map { index ->
             val item = items.getJSONObject(index)
