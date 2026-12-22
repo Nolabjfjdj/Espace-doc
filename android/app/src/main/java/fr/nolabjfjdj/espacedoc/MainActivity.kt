@@ -162,6 +162,7 @@ class MainActivity : ComponentActivity() {
 
     private fun initializeRclone(config: String) {
         if (rcloneInitialized) Gomobile.rcloneFinalize()
+        rcloneInitialized = false
         val file = File(cacheDir, "rclone-runtime.conf")
         file.writeText(config, Charsets.UTF_8)
         try {
@@ -183,8 +184,8 @@ class MainActivity : ComponentActivity() {
             .filter { it.startsWith("[") && it.endsWith("]") && it.length > 2 }
             .map { it.substring(1, it.length - 1) }.toList()
         if (remotes.isEmpty()) throw IllegalArgumentException("Aucun remote rclone trouvé")
-        encryptRcloneConfig(config)
         initializeRclone(config)
+        encryptRcloneConfig(config)
         return remotes
     }
 
