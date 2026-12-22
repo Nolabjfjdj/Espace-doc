@@ -306,8 +306,8 @@ private fun QuestHome(
     var folderStack by remember { mutableStateOf(listOf<LocalFolder>()) }
     var localEntries by remember { mutableStateOf(selectedTree?.let { loadTreeEntries(it, null) } ?: emptyList()) }
     var folderStatus by remember { mutableStateOf("Aucun dossier sélectionné.") }
-    var rcloneStatus by remember { mutableStateOf(if (remoteNames.isEmpty()) "Aucun fichier rclone.conf importé." else "Configuration chargée. Remotes : " + remoteNames.joinToString(", ")) }
     var remoteNames by remember { mutableStateOf(loadSavedRemotes()) }
+    var rcloneStatus by remember { mutableStateOf(if (remoteNames.isEmpty()) "Aucun fichier rclone.conf importé." else "Configuration chargée. Remotes : " + remoteNames.joinToString(", ")) }
     var selectedRemote by remember { mutableStateOf<String?>(null) }
     var remotePath by remember { mutableStateOf("") }
     var cloudEntries by remember { mutableStateOf(emptyList<CloudEntry>()) }
