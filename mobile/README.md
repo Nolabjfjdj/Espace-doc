@@ -9,7 +9,7 @@ Cette étape construit le framework officiel `github.com/rclone/rclone/librclone
 La compilation nécessite macOS, Xcode, Go et gomobile :
 
 ```sh
-./scripts/build-rclone-ios.sh
+bash ./scripts/build-rclone-ios.sh
 ```
 
 Le framework est généré dans :
