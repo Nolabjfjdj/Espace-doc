@@ -31,14 +31,12 @@ targets:
     platform: iOS
     sources:
       - path: EspaceDoc/FileProvider
-    info:
-      properties:
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.fileprovider-nonui
-          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).FileProviderExtension"
+        excludes:
+          - Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fr.nolabjfjdj.espacedoc.fileprovider
-        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: EspaceDoc/FileProvider/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
