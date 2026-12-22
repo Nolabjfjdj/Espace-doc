@@ -15,6 +15,13 @@ import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import java.io.File
+import org.json.JSONObject
+import org.json.JSONArray
+import fr.nolabjfjdj.espacedoc.gomobile.Gomobile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -63,9 +70,12 @@ data class LocalFolder(
     val uri: Uri
 )
 
+data class CloudEntry(val name: String, val size: String, val isDirectory: Boolean, val mimeType: String)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        runCatching { decryptRcloneConfig()?.let { initializeRclone(it) } }
         setContent {
             MaterialTheme {
                 QuestHome(
@@ -76,7 +86,8 @@ class MainActivity : ComponentActivity() {
                     saveTree = ::saveTree,
                     loadTreeEntries = ::loadTreeEntries,
                     openLocalFile = ::openLocalFile,
-                    importRcloneConfig = ::importRcloneConfig
+                    importRcloneConfig = ::importRcloneConfig,
+                    listRemoteEntries = ::listRemoteEntries
                 )
             }
         }
@@ -116,7 +127,53 @@ class MainActivity : ComponentActivity() {
         startActivity(intent)
     }
 
-    private fun importRcloneConfig(uri: Uri): String {
+    private fun rcloneKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "espacedoc_rclone_config"
+        return (keyStore.getKey(alias, null) as? SecretKey) ?: run {
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256).build())
+            generator.generateKey()
+        }
+    }
+
+    private fun encryptRcloneConfig(config: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, rcloneKey())
+        val encrypted = cipher.doFinal(config.toByteArray(Charsets.UTF_8))
+        val stored = Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
+        getSharedPreferences("secure_storage", Context.MODE_PRIVATE).edit().putString("rclone_config_encrypted", stored).apply()
+    }
+
+    private fun decryptRcloneConfig(): String? {
+        val stored = getSharedPreferences("secure_storage", Context.MODE_PRIVATE).getString("rclone_config_encrypted", null) ?: return null
+        val bytes = Base64.decode(stored, Base64.NO_WRAP)
+        if (bytes.size <= 12) throw IllegalStateException("Configuration chiffrée invalide")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, rcloneKey(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        return String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8)
+    }
+
+    private var rcloneInitialized = false
+
+    private fun initializeRclone(config: String) {
+        if (rcloneInitialized) Gomobile.rcloneFinalize()
+        val file = File(cacheDir, "rclone-runtime.conf")
+        file.writeText(config, Charsets.UTF_8)
+        try {
+            val error = Gomobile.rcloneInitialize(file.absolutePath)
+            if (!error.isNullOrBlank()) throw IllegalStateException(error)
+            val version = Gomobile.rcloneRPC("core/version", "{}")
+            if (version.status != 200) throw IllegalStateException(version.output)
+            rcloneInitialized = true
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun importRcloneConfig(uri: Uri): List<String> {
         val config = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             ?: throw IllegalArgumentException("Fichier illisible")
         if (config.length > 1_000_000) throw IllegalArgumentException("Le fichier dépasse 1 Mo")
@@ -124,26 +181,24 @@ class MainActivity : ComponentActivity() {
             .filter { it.startsWith("[") && it.endsWith("]") && it.length > 2 }
             .map { it.substring(1, it.length - 1) }.toList()
         if (remotes.isEmpty()) throw IllegalArgumentException("Aucun remote rclone trouvé")
+        encryptRcloneConfig(config)
+        initializeRclone(config)
+        return remotes
+    }
 
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val keyAlias = "espacedoc_rclone_config"
-        val key = (keyStore.getKey(keyAlias, null) as? SecretKey) ?: run {
-            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-            generator.init(KeyGenParameterSpec.Builder(
-                keyAlias,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256).build())
-            generator.generateKey()
-        }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val encrypted = cipher.doFinal(config.toByteArray(Charsets.UTF_8))
-        val stored = Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
-        getSharedPreferences("secure_storage", Context.MODE_PRIVATE).edit()
-            .putString("rclone_config_encrypted", stored).apply()
-        return "Configuration importée et chiffrée. Remotes : " + remotes.joinToString(", ")
+    private fun listRemoteEntries(remoteName: String, remotePath: String): List<CloudEntry> {
+        if (!rcloneInitialized) initializeRclone(decryptRcloneConfig() ?: throw IllegalStateException("Importe d’abord un fichier rclone.conf"))
+        val request = JSONObject().put("fs", "$remoteName:").put("remote", remotePath)
+            .put("opt", JSONObject().put("recurse", false))
+        val response = Gomobile.rcloneRPC("operations/list", request.toString())
+        if (response.status != 200) throw IllegalStateException(response.output)
+        val items = JSONObject(response.output).optJSONArray("list") ?: JSONArray()
+        return (0 until items.length()).map { index ->
+            val item = items.getJSONObject(index)
+            val size = item.optLong("Size", -1)
+            CloudEntry(item.optString("Name", "Sans nom"), if (size < 0) "" else formatSize(size),
+                item.optBoolean("IsDir", false), item.optString("MimeType", "application/octet-stream"))
+        }.sortedWith(compareByDescending<CloudEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
     }
 
     private fun loadSavedTree(): Uri? {
@@ -232,7 +287,8 @@ private fun QuestHome(
     saveTree: (Uri) -> Unit,
     loadTreeEntries: (Uri, Uri?) -> List<LocalEntry>,
     openLocalFile: (Uri, String) -> Unit,
-    importRcloneConfig: (Uri) -> String
+    importRcloneConfig: (Uri) -> List<String>,
+    listRemoteEntries: (String, String) -> List<CloudEntry>
 ) {
     var apps by remember { mutableStateOf(loadApps()) }
     var status by remember { mutableStateOf("Choisis un APK pour lancer l’installation système.") }
@@ -241,6 +297,12 @@ private fun QuestHome(
     var localEntries by remember { mutableStateOf(selectedTree?.let { loadTreeEntries(it, null) } ?: emptyList()) }
     var folderStatus by remember { mutableStateOf("Aucun dossier sélectionné.") }
     var rcloneStatus by remember { mutableStateOf("Aucun fichier rclone.conf importé.") }
+    var remoteNames by remember { mutableStateOf(emptyList<String>()) }
+    var selectedRemote by remember { mutableStateOf<String?>(null) }
+    var remotePath by remember { mutableStateOf("") }
+    var cloudEntries by remember { mutableStateOf(emptyList<CloudEntry>()) }
+    var cloudStatus by remember { mutableStateOf("Importe une configuration rclone pour voir tes stockages cloud.") }
+    val scope = rememberCoroutineScope()
 
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -256,8 +318,9 @@ private fun QuestHome(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            rcloneStatus = runCatching { importRcloneConfig(uri) }
-                .getOrElse { "Import impossible : " + (it.localizedMessage ?: "erreur inconnue") }
+            runCatching { importRcloneConfig(uri) }
+                .onSuccess { remoteNames = it; selectedRemote = null; cloudEntries = emptyList(); rcloneStatus = "Configuration chargée. Remotes : " + it.joinToString(", ") }
+                .onFailure { rcloneStatus = "Import impossible : " + (it.localizedMessage ?: "erreur inconnue") }
         }
     }
 
@@ -347,6 +410,55 @@ private fun QuestHome(
                             Text("Importer rclone.conf")
                         }
                         Text(rcloneStatus, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Stockages cloud rclone", style = MaterialTheme.typography.titleMedium)
+                        Text(cloudStatus, style = MaterialTheme.typography.bodySmall)
+                        remoteNames.forEach { remote ->
+                            Button(onClick = {
+                                selectedRemote = remote
+                                remotePath = ""
+                                cloudStatus = "Connexion à " + remote + "..."
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { listRemoteEntries(remote, "") } }
+                                        .onSuccess { cloudEntries = it; cloudStatus = remote + ":" }
+                                        .onFailure { cloudStatus = "Erreur rclone : " + (it.localizedMessage ?: "erreur inconnue") }
+                                }
+                            }) { Text(remote) }
+                        }
+                        selectedRemote?.let { remote ->
+                            Text(remote + ":/" + remotePath, style = MaterialTheme.typography.bodyMedium)
+                            if (remotePath.isNotEmpty()) {
+                                Button(onClick = {
+                                    remotePath = remotePath.substringBeforeLast('/', "")
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { listRemoteEntries(remote, remotePath) } }
+                                            .onSuccess { cloudEntries = it }
+                                            .onFailure { cloudStatus = "Erreur rclone : " + (it.localizedMessage ?: "erreur inconnue") }
+                                    }
+                                }) { Text("Dossier précédent") }
+                            }
+                            cloudEntries.forEach { entry ->
+                                Button(onClick = {
+                                    if (entry.isDirectory) {
+                                        remotePath = listOf(remotePath, entry.name).filter { it.isNotEmpty() }.joinToString("/")
+                                        scope.launch {
+                                            cloudStatus = "Chargement..."
+                                            runCatching { withContext(Dispatchers.IO) { listRemoteEntries(remote, remotePath) } }
+                                                .onSuccess { cloudEntries = it; cloudStatus = remote + ":/" + remotePath }
+                                                .onFailure { cloudStatus = "Erreur rclone : " + (it.localizedMessage ?: "erreur inconnue") }
+                                        }
+                                    } else cloudStatus = "Fichier sélectionné : " + entry.name + ". Le téléchargement sera ajouté ensuite."
+                                }) {
+                                    Text((if (entry.isDirectory) "📁 " else "📄 ") + entry.name + if (entry.size.isNotEmpty()) " · " + entry.size else "")
+                                }
+                            }
+                        }
                     }
                 }
             }
