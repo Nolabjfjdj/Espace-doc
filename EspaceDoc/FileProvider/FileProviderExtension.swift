@@ -52,16 +52,18 @@ private final class FileProviderItem: NSObject, NSFileProviderItem {
 }
 
 private final class FileProviderEnumerator: NSObject, NSFileProviderEnumerator {
+    private let syncAnchor = NSFileProviderSyncAnchor(Data([0]))
+
     func enumerateItems(for observer: NSFileProviderEnumerationObserver, startingAt page: NSFileProviderPage) {
         observer.finishEnumerating(upTo: nil)
     }
 
     func enumerateChanges(for observer: NSFileProviderChangeObserver, from syncAnchor: NSFileProviderSyncAnchor) {
-        observer.finishEnumeratingChanges(upTo: Data([0]), moreComing: false)
+        observer.finishEnumeratingChanges(upTo: self.syncAnchor, moreComing: false)
     }
 
     func currentSyncAnchor(completionHandler: @escaping (NSFileProviderSyncAnchor?) -> Void) {
-        completionHandler(Data([0]))
+        completionHandler(syncAnchor)
     }
 
     func invalidate() {}
