@@ -8,6 +8,7 @@ Cette cible Android est indépendante de la cible iOS existante.
 - Indique si Android signale chaque application comme installée sur le stockage interne ou externe.
 - Ouvre la page système de chaque application pour consulter ses informations et utiliser les actions que Horizon OS autorise, dont le déplacement éventuel vers un stockage externe.
 - Permet de sélectionner un APK et de transmettre le fichier à l’installateur système Android.
+- Permet de choisir un dossier local ou USB avec le sélecteur Android, de conserver l’autorisation après redémarrage, d’afficher les fichiers et d’ouvrir les fichiers compatibles.
 - Déclare `android:installLocation="auto"` pour que le système puisse choisir un emplacement pris en charge pour Espace documentaire elle-même.
 
 ## Limites Android / Horizon OS
