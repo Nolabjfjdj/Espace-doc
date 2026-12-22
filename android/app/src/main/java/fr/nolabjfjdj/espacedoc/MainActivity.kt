@@ -15,6 +15,7 @@ import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import java.io.File
 import org.json.JSONObject
 import org.json.JSONArray
