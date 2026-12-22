@@ -17,6 +17,8 @@ targets:
       - path: EspaceDoc
         excludes:
           - FileProvider
+    dependencies:
+      - target: EspaceDocFileProvider
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fr.nolabjfjdj.espacedoc
