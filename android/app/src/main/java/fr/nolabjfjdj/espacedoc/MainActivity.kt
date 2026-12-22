@@ -87,7 +87,8 @@ class MainActivity : ComponentActivity() {
                     loadTreeEntries = ::loadTreeEntries,
                     openLocalFile = ::openLocalFile,
                     importRcloneConfig = ::importRcloneConfig,
-                    listRemoteEntries = ::listRemoteEntries
+                    listRemoteEntries = ::listRemoteEntries,
+                    loadSavedRemotes = ::loadSavedRemotes
                 )
             }
         }
@@ -184,6 +185,13 @@ class MainActivity : ComponentActivity() {
         encryptRcloneConfig(config)
         initializeRclone(config)
         return remotes
+    }
+
+    private fun loadSavedRemotes(): List<String> {
+        val config = decryptRcloneConfig() ?: return emptyList()
+        return config.lineSequence().map { it.trim() }
+            .filter { it.startsWith("[") && it.endsWith("]") && it.length > 2 }
+            .map { it.substring(1, it.length - 1) }.toList()
     }
 
     private fun listRemoteEntries(remoteName: String, remotePath: String): List<CloudEntry> {
@@ -288,7 +296,8 @@ private fun QuestHome(
     loadTreeEntries: (Uri, Uri?) -> List<LocalEntry>,
     openLocalFile: (Uri, String) -> Unit,
     importRcloneConfig: (Uri) -> List<String>,
-    listRemoteEntries: (String, String) -> List<CloudEntry>
+    listRemoteEntries: (String, String) -> List<CloudEntry>,
+    loadSavedRemotes: () -> List<String>
 ) {
     var apps by remember { mutableStateOf(loadApps()) }
     var status by remember { mutableStateOf("Choisis un APK pour lancer l’installation système.") }
@@ -296,8 +305,8 @@ private fun QuestHome(
     var folderStack by remember { mutableStateOf(listOf<LocalFolder>()) }
     var localEntries by remember { mutableStateOf(selectedTree?.let { loadTreeEntries(it, null) } ?: emptyList()) }
     var folderStatus by remember { mutableStateOf("Aucun dossier sélectionné.") }
-    var rcloneStatus by remember { mutableStateOf("Aucun fichier rclone.conf importé.") }
-    var remoteNames by remember { mutableStateOf(emptyList<String>()) }
+    var rcloneStatus by remember { mutableStateOf(if (remoteNames.isEmpty()) "Aucun fichier rclone.conf importé." else "Configuration chargée. Remotes : " + remoteNames.joinToString(", ")) }
+    var remoteNames by remember { mutableStateOf(loadSavedRemotes()) }
     var selectedRemote by remember { mutableStateOf<String?>(null) }
     var remotePath by remember { mutableStateOf("") }
     var cloudEntries by remember { mutableStateOf(emptyList<CloudEntry>()) }
