@@ -189,10 +189,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadSavedRemotes(): List<String> {
-        val config = decryptRcloneConfig() ?: return emptyList()
-        return config.lineSequence().map { it.trim() }
-            .filter { it.startsWith("[") && it.endsWith("]") && it.length > 2 }
-            .map { it.substring(1, it.length - 1) }.toList()
+        return runCatching {
+            val config = decryptRcloneConfig() ?: return emptyList()
+            config.lineSequence().map { it.trim() }
+                .filter { it.startsWith("[") && it.endsWith("]") && it.length > 2 }
+                .map { it.substring(1, it.length - 1) }.toList()
+        }.getOrDefault(emptyList())
     }
 
     private fun listRemoteEntries(remoteName: String, remotePath: String): List<CloudEntry> {
