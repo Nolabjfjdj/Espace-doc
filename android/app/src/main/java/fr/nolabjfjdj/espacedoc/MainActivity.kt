@@ -8,6 +8,13 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -68,7 +75,8 @@ class MainActivity : ComponentActivity() {
                     loadSavedTree = ::loadSavedTree,
                     saveTree = ::saveTree,
                     loadTreeEntries = ::loadTreeEntries,
-                    openLocalFile = ::openLocalFile
+                    openLocalFile = ::openLocalFile,
+                    importRcloneConfig = ::importRcloneConfig
                 )
             }
         }
@@ -106,6 +114,36 @@ class MainActivity : ComponentActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(intent)
+    }
+
+    private fun importRcloneConfig(uri: Uri): String {
+        val config = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            ?: throw IllegalArgumentException("Fichier illisible")
+        if (config.length > 1_000_000) throw IllegalArgumentException("Le fichier dépasse 1 Mo")
+        val remotes = config.lineSequence().map { it.trim() }
+            .filter { it.startsWith("[") && it.endsWith("]") && it.length > 2 }
+            .map { it.substring(1, it.length - 1) }.toList()
+        if (remotes.isEmpty()) throw IllegalArgumentException("Aucun remote rclone trouvé")
+
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val keyAlias = "espacedoc_rclone_config"
+        val key = (keyStore.getKey(keyAlias, null) as? SecretKey) ?: run {
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            generator.init(KeyGenParameterSpec.Builder(
+                keyAlias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256).build())
+            generator.generateKey()
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val encrypted = cipher.doFinal(config.toByteArray(Charsets.UTF_8))
+        val stored = Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
+        getSharedPreferences("secure_storage", Context.MODE_PRIVATE).edit()
+            .putString("rclone_config_encrypted", stored).apply()
+        return "Configuration importée et chiffrée. Remotes : " + remotes.joinToString(", ")
     }
 
     private fun loadSavedTree(): Uri? {
@@ -193,7 +231,8 @@ private fun QuestHome(
     loadSavedTree: () -> Uri?,
     saveTree: (Uri) -> Unit,
     loadTreeEntries: (Uri, Uri?) -> List<LocalEntry>,
-    openLocalFile: (Uri, String) -> Unit
+    openLocalFile: (Uri, String) -> Unit,
+    importRcloneConfig: (Uri) -> String
 ) {
     var apps by remember { mutableStateOf(loadApps()) }
     var status by remember { mutableStateOf("Choisis un APK pour lancer l’installation système.") }
@@ -201,6 +240,7 @@ private fun QuestHome(
     var folderStack by remember { mutableStateOf(listOf<LocalFolder>()) }
     var localEntries by remember { mutableStateOf(selectedTree?.let { loadTreeEntries(it, null) } ?: emptyList()) }
     var folderStatus by remember { mutableStateOf("Aucun dossier sélectionné.") }
+    var rcloneStatus by remember { mutableStateOf("Aucun fichier rclone.conf importé.") }
 
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -209,6 +249,15 @@ private fun QuestHome(
             status = "Ouverture de l’installateur Android..."
             runCatching { installApk(uri) }
                 .onFailure { status = "Impossible d’ouvrir l’installateur : " + (it.localizedMessage ?: "erreur inconnue") }
+        }
+    }
+
+    val rcloneConfigPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            rcloneStatus = runCatching { importRcloneConfig(uri) }
+                .getOrElse { "Import impossible : " + (it.localizedMessage ?: "erreur inconnue") }
         }
     }
 
@@ -285,6 +334,19 @@ private fun QuestHome(
                                 Text("Revenir à la racine")
                             }
                         }
+                    }
+                }
+            }
+
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Configuration rclone", style = MaterialTheme.typography.titleMedium)
+                        Text("Importe ton fichier rclone.conf. Les identifiants et mots de passe qu’il contient sont chiffrés sur cet appareil.")
+                        Button(onClick = { rcloneConfigPicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }) {
+                            Text("Importer rclone.conf")
+                        }
+                        Text(rcloneStatus, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
