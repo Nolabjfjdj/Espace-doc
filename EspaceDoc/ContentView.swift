@@ -2,6 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
+    var registrationMessage: String = ""
+
     @State private var showingImporter = false
     @State private var statusMessage = "Importe le fichier rclone.conf de ton PC pour préparer la connexion."
     @State private var importedConfig: ImportedRcloneConfig?
@@ -13,7 +15,7 @@ struct ContentView: View {
             VStack(spacing: 20) {
                 Image(systemName: importedConfig == nil ? "externaldrive" : "checkmark.icloud")
                     .font(.system(size: 48))
-                    .foregroundStyle(importedConfig == nil ? .secondary : .green)
+                    .foregroundStyle(importedConfig == nil ? Color.secondary : Color.green)
 
                 Text("Espace documentaire")
                     .font(.title2)
@@ -22,6 +24,13 @@ struct ContentView: View {
                 Text(statusMessage)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
+
+                if !registrationMessage.isEmpty {
+                    Text(registrationMessage)
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                }
 
                 if let config = importedConfig {
                     VStack(alignment: .leading, spacing: 8) {
