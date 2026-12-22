@@ -19,12 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -34,13 +32,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 data class InstalledApp(
     val label: String,
     val packageName: String,
-    val sizeHint: String
+    val sizeHint: String,
+    val storageLocation: String
 )
 
 class MainActivity : ComponentActivity() {
@@ -64,10 +62,12 @@ class MainActivity : ComponentActivity() {
             .asSequence()
             .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
             .map {
+                val isExternal = (it.flags and ApplicationInfo.FLAG_EXTERNAL_STORAGE) != 0
                 InstalledApp(
                     label = manager.getApplicationLabel(it).toString(),
                     packageName = it.packageName,
-                    sizeHint = "Taille non disponible"
+                    sizeHint = "Taille non disponible",
+                    storageLocation = if (isExternal) "Stockage externe" else "Stockage interne"
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -97,7 +97,6 @@ private fun QuestHome(
     openAppSettings: (String) -> Unit,
     installApk: (Uri) -> Unit
 ) {
-    val context = LocalContext.current
     var apps by remember { mutableStateOf(loadApps()) }
     var status by remember { mutableStateOf("Choisis un APK pour lancer l’installation système.") }
 
@@ -165,6 +164,7 @@ private fun QuestHome(
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(app.label, style = MaterialTheme.typography.titleMedium)
                                 Text(app.packageName, style = MaterialTheme.typography.bodySmall)
+                                Text(app.storageLocation, style = MaterialTheme.typography.bodyMedium)
                                 Text(app.sizeHint, style = MaterialTheme.typography.bodySmall)
                                 Text("Ouvrir les paramètres de l’application", style = MaterialTheme.typography.labelMedium)
                             }
