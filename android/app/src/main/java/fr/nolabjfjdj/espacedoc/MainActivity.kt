@@ -35,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 data class InstalledApp(
@@ -49,6 +48,11 @@ data class LocalEntry(
     val name: String,
     val mimeType: String,
     val size: String,
+    val uri: Uri
+)
+
+data class LocalFolder(
+    val name: String,
     val uri: Uri
 )
 
@@ -91,7 +95,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openAppSettings(packageName: String) {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.parse("package:$packageName")
+            data = Uri.parse("package:" + packageName)
         }
         startActivity(intent)
     }
@@ -118,10 +122,11 @@ class MainActivity : ComponentActivity() {
             .apply()
     }
 
-    private fun loadTreeEntries(treeUri: Uri): List<LocalEntry> {
+    private fun loadTreeEntries(treeUri: Uri, folderUri: Uri?): List<LocalEntry> {
         return runCatching {
-            val rootId = DocumentsContract.getTreeDocumentId(treeUri)
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
+            val documentId = folderUri?.let { DocumentsContract.getDocumentId(it) }
+                ?: DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
             val result = mutableListOf<LocalEntry>()
             contentResolver.query(
                 childrenUri,
@@ -133,14 +138,14 @@ class MainActivity : ComponentActivity() {
                 ),
                 null,
                 null,
-                "${DocumentsContract.Document.COLUMN_DISPLAY_NAME} COLLATE NOCASE ASC"
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME + " COLLATE NOCASE ASC"
             )?.use { cursor ->
                 val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                 val mimeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
                 val sizeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
                 while (cursor.moveToNext()) {
-                    val documentId = cursor.getString(idColumn)
+                    val childId = cursor.getString(idColumn)
                     val name = cursor.getString(nameColumn) ?: "Sans nom"
                     val mime = cursor.getString(mimeColumn) ?: "application/octet-stream"
                     val size = if (cursor.isNull(sizeColumn)) "" else formatSize(cursor.getLong(sizeColumn))
@@ -149,7 +154,7 @@ class MainActivity : ComponentActivity() {
                             name = name,
                             mimeType = mime,
                             size = size,
-                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
                         )
                     )
                 }
@@ -159,7 +164,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun formatSize(bytes: Long): String {
-        if (bytes < 1024) return "$bytes o"
+        if (bytes < 1024) return bytes.toString() + " o"
         val units = listOf("Ko", "Mo", "Go", "To")
         var value = bytes.toDouble()
         var unit = -1
@@ -187,13 +192,14 @@ private fun QuestHome(
     installApk: (Uri) -> Unit,
     loadSavedTree: () -> Uri?,
     saveTree: (Uri) -> Unit,
-    loadTreeEntries: (Uri) -> List<LocalEntry>,
+    loadTreeEntries: (Uri, Uri?) -> List<LocalEntry>,
     openLocalFile: (Uri, String) -> Unit
 ) {
     var apps by remember { mutableStateOf(loadApps()) }
     var status by remember { mutableStateOf("Choisis un APK pour lancer l’installation système.") }
     var selectedTree by remember { mutableStateOf(loadSavedTree()) }
-    var localEntries by remember { mutableStateOf(selectedTree?.let(loadTreeEntries) ?: emptyList()) }
+    var folderStack by remember { mutableStateOf(listOf<LocalFolder>()) }
+    var localEntries by remember { mutableStateOf(selectedTree?.let { loadTreeEntries(it, null) } ?: emptyList()) }
     var folderStatus by remember { mutableStateOf("Aucun dossier sélectionné.") }
 
     val apkPicker = rememberLauncherForActivityResult(
@@ -202,7 +208,7 @@ private fun QuestHome(
         if (uri != null) {
             status = "Ouverture de l’installateur Android..."
             runCatching { installApk(uri) }
-                .onFailure { status = "Impossible d’ouvrir l’installateur : ${it.localizedMessage}" }
+                .onFailure { status = "Impossible d’ouvrir l’installateur : " + (it.localizedMessage ?: "erreur inconnue") }
         }
     }
 
@@ -213,10 +219,11 @@ private fun QuestHome(
             runCatching {
                 saveTree(uri)
                 selectedTree = uri
-                localEntries = loadTreeEntries(uri)
+                folderStack = emptyList()
+                localEntries = loadTreeEntries(uri, null)
                 folderStatus = "Dossier autorisé. Accès conservé après redémarrage."
             }.onFailure {
-                folderStatus = "Impossible d’enregistrer ce dossier : ${it.localizedMessage}"
+                folderStatus = "Impossible d’enregistrer ce dossier : " + (it.localizedMessage ?: "erreur inconnue")
             }
         }
     }
@@ -271,8 +278,11 @@ private fun QuestHome(
                         Text(folderStatus, style = MaterialTheme.typography.bodySmall)
                         selectedTree?.let {
                             Text("Dossier sélectionné", style = MaterialTheme.typography.bodySmall)
-                            Button(onClick = { localEntries = loadTreeEntries(it) }) {
-                                Text("Actualiser les fichiers")
+                            Button(onClick = {
+                                folderStack = emptyList()
+                                localEntries = loadTreeEntries(it, null)
+                            }) {
+                                Text("Revenir à la racine")
                             }
                         }
                     }
@@ -281,27 +291,47 @@ private fun QuestHome(
 
             item {
                 Text("Fichiers du dossier", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (folderStack.isEmpty()) "Racine du dossier autorisé"
+                    else "Racine / " + folderStack.joinToString(" / ") { it.name },
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (folderStack.isNotEmpty()) {
+                    Button(onClick = {
+                        folderStack = folderStack.dropLast(1)
+                        val parent = folderStack.lastOrNull()?.uri
+                        localEntries = selectedTree?.let { loadTreeEntries(it, parent) } ?: emptyList()
+                    }) {
+                        Text("Retour au dossier précédent")
+                    }
+                }
             }
 
             if (selectedTree == null) {
                 item { Text("Choisis un dossier pour afficher son contenu.") }
             } else if (localEntries.isEmpty()) {
-                item { Text("Aucun fichier visible dans ce dossier, ou le fournisseur ne renvoie aucun élément.") }
+                item { Text("Ce dossier est vide ou son fournisseur ne renvoie aucun élément.") }
             } else {
                 items(localEntries, key = { it.uri.toString() }) { entry ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            if (entry.mimeType != DocumentsContract.Document.MIME_TYPE_DIR) {
+                            if (entry.mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                folderStack = folderStack + LocalFolder(entry.name, entry.uri)
+                                localEntries = selectedTree?.let { loadTreeEntries(it, entry.uri) } ?: emptyList()
+                            } else {
                                 runCatching { openLocalFile(entry.uri, entry.mimeType) }
-                                    .onFailure { folderStatus = "Impossible d’ouvrir le fichier : ${it.localizedMessage}" }
+                                    .onFailure {
+                                        folderStatus = "Impossible d’ouvrir le fichier : " + (it.localizedMessage ?: "erreur inconnue")
+                                    }
                             }
                         }
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(entry.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                if (entry.mimeType == DocumentsContract.Document.MIME_TYPE_DIR) "Dossier" else entry.mimeType,
+                                if (entry.mimeType == DocumentsContract.Document.MIME_TYPE_DIR) "Ouvrir le dossier"
+                                else entry.mimeType,
                                 style = MaterialTheme.typography.bodySmall
                             )
                             if (entry.size.isNotBlank()) {
