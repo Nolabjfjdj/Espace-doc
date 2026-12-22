@@ -17,6 +17,7 @@ targets:
       - path: EspaceDoc
         excludes:
           - FileProvider
+          - FileProvider/Info.plist
     dependencies:
       - target: EspaceDocFileProvider
     settings:
@@ -24,6 +25,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: fr.nolabjfjdj.espacedoc
         INFOPLIST_KEY_CFBundleDisplayName: Espace documentaire
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        CODE_SIGN_ENTITLEMENTS: EspaceDoc/EspaceDoc.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
   EspaceDocFileProvider:
@@ -37,6 +39,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fr.nolabjfjdj.espacedoc.fileprovider
         INFOPLIST_FILE: EspaceDoc/FileProvider/Info.plist
+        CODE_SIGN_ENTITLEMENTS: EspaceDoc/EspaceDoc.entitlements
         GENERATE_INFOPLIST_FILE: NO
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
