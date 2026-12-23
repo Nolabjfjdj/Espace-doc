@@ -242,6 +242,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun synchronizeFolders(treeUri: Uri, remoteName: String, remotePath: String): String {
+        contentResolver.takePersistableUriPermission(
+            treeUri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
         if (!rcloneInitialized) initializeRclone(decryptRcloneConfig() ?: throw IllegalStateException("Importe d’abord un fichier rclone.conf"))
         return BidirectionalSync(this).synchronize(treeUri, remoteName, remotePath)
     }
@@ -253,7 +257,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveTree(uri: Uri) {
-        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
         getSharedPreferences("storage", Context.MODE_PRIVATE)
             .edit()
             .putString("tree_uri", uri.toString())
