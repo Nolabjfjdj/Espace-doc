@@ -89,9 +89,7 @@ class MainActivity : ComponentActivity() {
                     openLocalFile = ::openLocalFile,
                     importRcloneConfig = ::importRcloneConfig,
                     listRemoteEntries = ::listRemoteEntries,
-                    loadSavedRemotes = ::loadSavedRemotes,
-                    downloadRemoteFile = ::downloadAndOpenRemoteFile,
-                    synchronizeFolders = ::synchronizeFolders
+                    loadSavedRemotes = ::loadSavedRemotes
                 )
             }
         }
@@ -200,21 +198,8 @@ class MainActivity : ComponentActivity() {
         }.getOrDefault(emptyList())
     }
 
-    private fun readAclManifest(remoteName: String): WindowsAclManifest? {
-        val response = Gomobile.rcloneReadACLManifest("$remoteName:")
-        return when (response.status) {
-            200L -> parseWindowsAclManifest(response.output)
-            404L -> null
-            else -> throw IllegalStateException("Lecture du manifeste ACL impossible : " + response.output)
-        }
-    }
-
     private fun listRemoteEntries(remoteName: String, remotePath: String): List<CloudEntry> {
         if (!rcloneInitialized) initializeRclone(decryptRcloneConfig() ?: throw IllegalStateException("Importe d’abord un fichier rclone.conf"))
-        val aclManifest = readAclManifest(remoteName)
-        if (aclManifest != null && !windowsAclAllowsRead("/" + remotePath, true, aclManifest)) {
-            throw SecurityException("Accès refusé par les permissions Windows de ce dossier.")
-        }
         val request = JSONObject().put("fs", "$remoteName:").put("remote", remotePath)
             .put("opt", JSONObject().put("recurse", false))
         val response = Gomobile.rcloneRPC("operations/list", request.toString())
@@ -222,32 +207,10 @@ class MainActivity : ComponentActivity() {
         val items = JSONObject(response.output).optJSONArray("list") ?: JSONArray()
         return (0 until items.length()).map { index ->
             val item = items.getJSONObject(index)
-            val name = item.optString("Name", "Sans nom")
-            val isDirectory = item.optBoolean("IsDir", false)
             val size = item.optLong("Size", -1)
-            CloudEntry(name, if (size < 0) "" else formatSize(size),
-                isDirectory, item.optString("MimeType", "application/octet-stream"))
-        }.filter { entry ->
-            aclManifest == null || runCatching {
-                val fullPath = "/" + listOf(remotePath, entry.name).filter { it.isNotBlank() }.joinToString("/")
-                windowsAclAllowsRead(fullPath, entry.isDirectory, aclManifest)
-            }.getOrElse { false }
+            CloudEntry(item.optString("Name", "Sans nom"), if (size < 0) "" else formatSize(size),
+                item.optBoolean("IsDir", false), item.optString("MimeType", "application/octet-stream"))
         }.sortedWith(compareByDescending<CloudEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
-    }
-
-    private fun downloadAndOpenRemoteFile(remoteName: String, remotePath: String, entry: CloudEntry) {
-        if (!rcloneInitialized) initializeRclone(decryptRcloneConfig() ?: throw IllegalStateException("Importe d’abord un fichier rclone.conf"))
-        val aclManifest = readAclManifest(remoteName)
-        CloudDownloadManager(this).downloadAndOpen(remoteName, remotePath, entry, aclManifest)
-    }
-
-    private fun synchronizeFolders(treeUri: Uri, remoteName: String, remotePath: String): String {
-        contentResolver.takePersistableUriPermission(
-            treeUri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        )
-        if (!rcloneInitialized) initializeRclone(decryptRcloneConfig() ?: throw IllegalStateException("Importe d’abord un fichier rclone.conf"))
-        return BidirectionalSync(this).synchronize(treeUri, remoteName, remotePath)
     }
 
     private fun loadSavedTree(): Uri? {
@@ -257,10 +220,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveTree(uri: Uri) {
-        contentResolver.takePersistableUriPermission(
-            uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        )
+        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         getSharedPreferences("storage", Context.MODE_PRIVATE)
             .edit()
             .putString("tree_uri", uri.toString())
@@ -341,9 +301,7 @@ private fun QuestHome(
     openLocalFile: (Uri, String) -> Unit,
     importRcloneConfig: (Uri) -> List<String>,
     listRemoteEntries: (String, String) -> List<CloudEntry>,
-    loadSavedRemotes: () -> List<String>,
-    downloadRemoteFile: (String, String, CloudEntry) -> Unit,
-    synchronizeFolders: (Uri, String, String) -> String
+    loadSavedRemotes: () -> List<String>
 ) {
     var apps by remember { mutableStateOf(loadApps()) }
     var status by remember { mutableStateOf("Choisis un APK pour lancer l’installation système.") }
@@ -488,19 +446,6 @@ private fun QuestHome(
                         }
                         selectedRemote?.let { remote ->
                             Text(remote + ":/" + remotePath, style = MaterialTheme.typography.bodyMedium)
-                            if (selectedTree != null) {
-                                Button(onClick = {
-                                    cloudStatus = "Synchronisation en cours..."
-                                    scope.launch {
-                                        runCatching {
-                                            withContext(Dispatchers.IO) {
-                                                synchronizeFolders(selectedTree!!, remote, remotePath)
-                                            }
-                                        }.onSuccess { cloudStatus = it }
-                                            .onFailure { cloudStatus = "Synchronisation interrompue : " + (it.localizedMessage ?: "erreur inconnue") }
-                                    }
-                                }) { Text("Synchroniser avec le dossier local") }
-                            }
                             if (remotePath.isNotEmpty()) {
                                 Button(onClick = {
                                     remotePath = remotePath.substringBeforeLast('/', "")
@@ -521,22 +466,9 @@ private fun QuestHome(
                                                 .onSuccess { cloudEntries = it; cloudStatus = remote + ":/" + remotePath }
                                                 .onFailure { cloudStatus = "Erreur rclone : " + (it.localizedMessage ?: "erreur inconnue") }
                                         }
-                                    } else {
-                                        cloudStatus = "Téléchargement de " + entry.name + "..."
-                                        scope.launch {
-                                            runCatching {
-                                                withContext(Dispatchers.IO) {
-                                                    downloadRemoteFile(remote, remotePath, entry)
-                                                }
-                                            }.onSuccess {
-                                                cloudStatus = "Fichier disponible dans le cache local. Ouverture demandée à Android."
-                                            }.onFailure {
-                                                cloudStatus = "Téléchargement impossible : " + (it.localizedMessage ?: "erreur inconnue")
-                                            }
-                                        }
-                                    }
+                                    } else cloudStatus = "Fichier sélectionné : " + entry.name + ". Le téléchargement sera ajouté ensuite."
                                 }) {
-                                    Text((if (entry.isDirectory) "📁 " else "📥 ") + entry.name + if (entry.size.isNotEmpty()) " · " + entry.size else "")
+                                    Text((if (entry.isDirectory) "📁 " else "📄 ") + entry.name + if (entry.size.isNotEmpty()) " · " + entry.size else "")
                                 }
                             }
                         }

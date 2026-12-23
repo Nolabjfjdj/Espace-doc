@@ -5,7 +5,7 @@ struct ContentView: View {
     var registrationMessage: String = ""
 
     @State private var showingImporter = false
-    @State private var statusMessage = "Importe le fichier rclone.conf de ton PC pour préparer la connexion."
+    @State private var statusMessage = "Importe le fichier rclone.conf de ton PC pour préparer le lecteur Fusion."
     @State private var importedConfig: ImportedRcloneConfig?
     @State private var isImporting = false
     @State private var showingDeleteConfirmation = false
@@ -36,15 +36,16 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Configuration importée", systemImage: "checkmark.circle.fill")
                             .font(.headline)
-                        Text("\(config.remoteNames.count) remote(s) détecté(s)")
+                        Text("(config.remoteNames.count) remote(s) détecté(s)")
                             .font(.subheadline)
                         Text(config.remoteNames.joined(separator: ", "))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Label("Backend MEGA détecté", systemImage: "checkmark")
+                        Label("Lecteur sélectionné : (config.selectedRemoteName):", systemImage: "externaldrive.fill")
+                            .font(.subheadline)
+                        Text("Backend : (config.selectedBackend)")
                             .font(.caption)
-                        Label("Backend crypt détecté", systemImage: "checkmark")
-                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
@@ -103,7 +104,7 @@ struct ContentView: View {
             do {
                 let config = try ConfigStore.shared.importConfig(from: url)
                 importedConfig = config
-                statusMessage = "Import réussi. La configuration MEGA et crypt a été détectée."
+                statusMessage = "Import réussi. Le lecteur Fusion est sélectionné."
             } catch {
                 statusMessage = error.localizedDescription
             }
@@ -114,8 +115,13 @@ struct ContentView: View {
     }
 
     private func refreshStatus() {
-        if ConfigStore.shared.hasImportedConfig {
-            statusMessage = "Une configuration rclone.conf est déjà importée sur cet appareil."
+        do {
+            importedConfig = try ConfigStore.shared.loadImportedConfig()
+            if importedConfig != nil {
+                statusMessage = "Configuration rclone.conf déjà importée. Le lecteur Fusion est sélectionné."
+            }
+        } catch {
+            statusMessage = error.localizedDescription
         }
     }
 

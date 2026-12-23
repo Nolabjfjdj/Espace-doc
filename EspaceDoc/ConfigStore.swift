@@ -2,15 +2,15 @@ import Foundation
 
 struct ImportedRcloneConfig: Equatable {
     let remoteNames: [String]
-    let hasMegaBackend: Bool
-    let hasCryptBackend: Bool
+    let selectedRemoteName: String
+    let selectedBackend: String
 }
 
 enum ConfigStoreError: LocalizedError {
     case appGroupUnavailable
     case invalidConfig
-    case missingMega
-    case missingCrypt
+    case missingFusion
+    case invalidFusionBackend
 
     var errorDescription: String? {
         switch self {
@@ -18,10 +18,10 @@ enum ConfigStoreError: LocalizedError {
             return "Le stockage partagé iOS est indisponible."
         case .invalidConfig:
             return "Ce fichier ne ressemble pas à une configuration rclone valide."
-        case .missingMega:
-            return "Aucun remote MEGA n'a été trouvé dans ce fichier."
-        case .missingCrypt:
-            return "Aucun remote crypt n'a été trouvé dans ce fichier."
+        case .missingFusion:
+            return "Le remote [fusion] est introuvable dans ce fichier rclone.conf."
+        case .invalidFusionBackend:
+            return "Le remote [fusion] existe, mais son backend n'est pas union."
         }
     }
 }
@@ -62,12 +62,6 @@ final class ConfigStore {
         }
 
         let parsed = try Self.inspect(contents)
-        guard parsed.hasMegaBackend else {
-            throw ConfigStoreError.missingMega
-        }
-        guard parsed.hasCryptBackend else {
-            throw ConfigStoreError.missingCrypt
-        }
         guard let destination = configURL else {
             throw ConfigStoreError.appGroupUnavailable
         }
@@ -84,6 +78,20 @@ final class ConfigStore {
         return parsed
     }
 
+    func loadImportedConfig() throws -> ImportedRcloneConfig? {
+        guard let url = configURL,
+              FileManager.default.fileExists(atPath: url.path) else {
+            return nil
+        }
+
+        let data = try Data(contentsOf: url)
+        guard let contents = String(data: data, encoding: .utf8) else {
+            throw ConfigStoreError.invalidConfig
+        }
+
+        return try Self.inspect(contents)
+    }
+
     func removeConfig() throws {
         guard let url = configURL else {
             throw ConfigStoreError.appGroupUnavailable
@@ -95,11 +103,16 @@ final class ConfigStore {
 
     private static func inspect(_ contents: String) throws -> ImportedRcloneConfig {
         var currentRemote: String?
+        var remoteTypes: [String: String] = [:]
         var remoteNames: [String] = []
-        var backends = Set<String>()
 
         for rawLine in contents.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
+
+            if line.isEmpty || line.hasPrefix("#") || line.hasPrefix(";") {
+                continue
+            }
+
             if line.hasPrefix("[") && line.hasSuffix("]") && line.count > 2 {
                 let name = String(line.dropFirst().dropLast())
                 currentRemote = name
@@ -107,18 +120,18 @@ final class ConfigStore {
                 continue
             }
 
-            guard currentRemote != nil,
+            guard let currentRemote,
                   let separator = line.firstIndex(of: "=") else {
                 continue
             }
 
-            let key = line[..<separator].trimmingCharacters(in: .whitespaces)
+            let key = line[..<separator].trimmingCharacters(in: .whitespaces).lowercased()
             let value = line[line.index(after: separator)...]
                 .trimmingCharacters(in: .whitespaces)
                 .lowercased()
 
             if key == "type" {
-                backends.insert(value)
+                remoteTypes[currentRemote.lowercased()] = value
             }
         }
 
@@ -126,10 +139,18 @@ final class ConfigStore {
             throw ConfigStoreError.invalidConfig
         }
 
+        guard let fusionName = remoteNames.first(where: { $0.lowercased() == "fusion" }) else {
+            throw ConfigStoreError.missingFusion
+        }
+
+        guard remoteTypes[fusionName.lowercased()] == "union" else {
+            throw ConfigStoreError.invalidFusionBackend
+        }
+
         return ImportedRcloneConfig(
             remoteNames: remoteNames,
-            hasMegaBackend: backends.contains("mega"),
-            hasCryptBackend: backends.contains("crypt")
+            selectedRemoteName: fusionName,
+            selectedBackend: "union"
         )
     }
 }
