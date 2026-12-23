@@ -44,8 +44,9 @@ fun parseWindowsAclManifest(json: String): WindowsAclManifest {
     val entries = mutableMapOf<String, String>()
     val keys = rawEntries.keys()
     while (keys.hasNext()) {
-        val key = normalizeAclPath(keys.next())
-        entries[key] = rawEntries.getString(keys.next())
+        val rawKey = keys.next()
+        val key = normalizeAclPath(rawKey)
+        entries[key] = rawEntries.getString(rawKey)
     }
     return WindowsAclManifest(WindowsAclPrincipal(user, groups, denyOnly), entries)
 }
