@@ -198,8 +198,18 @@ class MainActivity : ComponentActivity() {
         }.getOrDefault(emptyList())
     }
 
+    private fun readAclManifest(remoteName: String): WindowsAclManifest? {
+        val response = Gomobile.rcloneReadACLManifest("$remoteName:")
+        return when (response.status) {
+            200L -> parseWindowsAclManifest(response.output)
+            404L -> null
+            else -> throw IllegalStateException("Lecture du manifeste ACL impossible : " + response.output)
+        }
+    }
+
     private fun listRemoteEntries(remoteName: String, remotePath: String): List<CloudEntry> {
         if (!rcloneInitialized) initializeRclone(decryptRcloneConfig() ?: throw IllegalStateException("Importe d’abord un fichier rclone.conf"))
+        val aclManifest = readAclManifest(remoteName)
         val request = JSONObject().put("fs", "$remoteName:").put("remote", remotePath)
             .put("opt", JSONObject().put("recurse", false))
         val response = Gomobile.rcloneRPC("operations/list", request.toString())
@@ -207,9 +217,17 @@ class MainActivity : ComponentActivity() {
         val items = JSONObject(response.output).optJSONArray("list") ?: JSONArray()
         return (0 until items.length()).map { index ->
             val item = items.getJSONObject(index)
+            val name = item.optString("Name", "Sans nom")
+            val isDirectory = item.optBoolean("IsDir", false)
+            val fullPath = "/" + listOf(remotePath, name).filter { it.isNotBlank() }.joinToString("/")
             val size = item.optLong("Size", -1)
-            CloudEntry(item.optString("Name", "Sans nom"), if (size < 0) "" else formatSize(size),
-                item.optBoolean("IsDir", false), item.optString("MimeType", "application/octet-stream"))
+            CloudEntry(name, if (size < 0) "" else formatSize(size),
+                isDirectory, item.optString("MimeType", "application/octet-stream"))
+        }.filter { entry ->
+            aclManifest == null || runCatching {
+                val fullPath = "/" + listOf(remotePath, entry.name).filter { it.isNotBlank() }.joinToString("/")
+                windowsAclAllowsRead(fullPath, entry.isDirectory, aclManifest)
+            }.getOrElse { false }
         }.sortedWith(compareByDescending<CloudEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
     }
 
