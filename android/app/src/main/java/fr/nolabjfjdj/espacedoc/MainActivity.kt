@@ -210,6 +210,9 @@ class MainActivity : ComponentActivity() {
     private fun listRemoteEntries(remoteName: String, remotePath: String): List<CloudEntry> {
         if (!rcloneInitialized) initializeRclone(decryptRcloneConfig() ?: throw IllegalStateException("Importe d’abord un fichier rclone.conf"))
         val aclManifest = readAclManifest(remoteName)
+        if (aclManifest != null && !windowsAclAllowsRead("/" + remotePath, true, aclManifest)) {
+            throw SecurityException("Accès refusé par les permissions Windows de ce dossier.")
+        }
         val request = JSONObject().put("fs", "$remoteName:").put("remote", remotePath)
             .put("opt", JSONObject().put("recurse", false))
         val response = Gomobile.rcloneRPC("operations/list", request.toString())
@@ -219,7 +222,6 @@ class MainActivity : ComponentActivity() {
             val item = items.getJSONObject(index)
             val name = item.optString("Name", "Sans nom")
             val isDirectory = item.optBoolean("IsDir", false)
-            val fullPath = "/" + listOf(remotePath, name).filter { it.isNotBlank() }.joinToString("/")
             val size = item.optLong("Size", -1)
             CloudEntry(name, if (size < 0) "" else formatSize(size),
                 isDirectory, item.optString("MimeType", "application/octet-stream"))
