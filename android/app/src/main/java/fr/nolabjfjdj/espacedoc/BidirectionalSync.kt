@@ -28,6 +28,7 @@ class BidirectionalSync(private val context: Context) {
         var downloaded = 0
         var conflicts = 0
         var skipped = 0
+        val unresolvedConflicts = mutableSetOf<String>()
 
         (local.keys + cloud.keys).toSortedSet().forEach { path ->
             val l = local[path]
@@ -55,7 +56,10 @@ class BidirectionalSync(private val context: Context) {
             when (direction) {
                 "upload" -> if (upload(remoteName, remoteRoot, l, acl)) uploaded++ else skipped++
                 "download" -> if (download(remoteName, remoteRoot, c, root, acl)) downloaded++ else skipped++
-                else -> conflicts++
+                else -> {
+                    conflicts++
+                    unresolvedConflicts.add(path)
+                }
             }
         }
 
@@ -64,7 +68,7 @@ class BidirectionalSync(private val context: Context) {
         val refreshedCloud = linkedMapOf<String, SyncFile>()
         collectCloud(remoteName, remoteRoot.trim('/'), "", refreshedCloud, acl)
         val newBaseline = JSONObject()
-        (refreshedLocal.keys intersect refreshedCloud.keys).forEach { path ->
+        (refreshedLocal.keys intersect refreshedCloud.keys).filterNot { it in unresolvedConflicts }.forEach { path ->
             val l = refreshedLocal.getValue(path)
             val c = refreshedCloud.getValue(path)
             newBaseline.put(path, JSONObject().put("ls", l.size).put("lm", l.modified).put("cs", c.size).put("cm", c.modified))
@@ -74,7 +78,8 @@ class BidirectionalSync(private val context: Context) {
     }
 
     private fun changed(size: Long, modified: Long, oldSize: Long, oldModified: Long): Boolean {
-        if (oldSize < 0 || oldModified <= 0 || modified <= 0) return true
+        if (oldSize < 0) return true
+        if (oldModified <= 0 || modified <= 0) return size != oldSize
         return size != oldSize || kotlin.math.abs(modified - oldModified) > 2000
     }
 
