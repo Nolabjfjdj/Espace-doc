@@ -6,6 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
+
+	"github.com/rclone/rclone/fs/object"
 
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config"
@@ -103,4 +106,29 @@ func RcloneDownloadFile(remote string, remotePath string, localPath string) *Rcl
 		return &RcloneRPCResult{Output: err.Error(), Status: 500}
 	}
 	return &RcloneRPCResult{Output: localPath, Status: 200}
+}
+
+
+func RcloneUploadFile(remote string, remotePath string, localPath string, modTimeUnix int64) *RcloneRPCResult {
+	ctx := context.Background()
+	f, err := fs.NewFs(ctx, remote)
+	if err != nil {
+		return &RcloneRPCResult{Output: err.Error(), Status: 500}
+	}
+	in, err := os.Open(localPath)
+	if err != nil {
+		return &RcloneRPCResult{Output: err.Error(), Status: 500}
+	}
+	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return &RcloneRPCResult{Output: err.Error(), Status: 500}
+	}
+	modTime := time.UnixMilli(modTimeUnix)
+	src := object.NewStaticObjectInfo(remotePath, modTime, info.Size(), true, nil, f)
+	_, err = f.Put(ctx, in, src)
+	if err != nil {
+		return &RcloneRPCResult{Output: err.Error(), Status: 500}
+	}
+	return &RcloneRPCResult{Output: remotePath, Status: 200}
 }
