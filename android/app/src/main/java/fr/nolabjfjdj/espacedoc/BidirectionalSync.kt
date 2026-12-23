@@ -124,12 +124,16 @@ class BidirectionalSync(private val context: Context) {
     }
 
     private fun upload(remote: String, root: String, file: SyncFile, acl: WindowsAclManifest?): Boolean {
-        if (acl != null) return false
+        val target = listOf(root.trim('/'), file.path).filter { it.isNotBlank() }.joinToString("/")
+        if (acl != null) {
+            val parent = target.substringBeforeLast('/', "")
+            if (!windowsAclAllowsWrite("/$target", false, acl) ||
+                !windowsAclAllowsWrite(if (parent.isBlank()) "/" else "/$parent", true, acl)) return false
+        }
         val uri = file.uri ?: return false
         val temp = File(context.cacheDir, "sync-upload-" + System.nanoTime() + ".tmp")
         return try {
             context.contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { output -> input.copyTo(output) } } ?: return false
-            val target = listOf(root.trim('/'), file.path).filter { it.isNotBlank() }.joinToString("/")
             Gomobile.rcloneUploadFile("$remote:", target, temp.absolutePath, file.modified).status == 200L
         } finally { temp.delete() }
     }
