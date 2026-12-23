@@ -233,6 +233,12 @@ class MainActivity : ComponentActivity() {
         }.sortedWith(compareByDescending<CloudEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
     }
 
+    private fun downloadAndOpenRemoteFile(remoteName: String, remotePath: String, entry: CloudEntry) {
+        if (!rcloneInitialized) initializeRclone(decryptRcloneConfig() ?: throw IllegalStateException("Importe d’abord un fichier rclone.conf"))
+        val aclManifest = readAclManifest(remoteName)
+        CloudDownloadManager(this).downloadAndOpen(remoteName, remotePath, entry, aclManifest)
+    }
+
     private fun loadSavedTree(): Uri? {
         val value = getSharedPreferences("storage", Context.MODE_PRIVATE)
             .getString("tree_uri", null) ?: return null
@@ -486,9 +492,22 @@ private fun QuestHome(
                                                 .onSuccess { cloudEntries = it; cloudStatus = remote + ":/" + remotePath }
                                                 .onFailure { cloudStatus = "Erreur rclone : " + (it.localizedMessage ?: "erreur inconnue") }
                                         }
-                                    } else cloudStatus = "Fichier sélectionné : " + entry.name + ". Le téléchargement sera ajouté ensuite."
+                                    } else {
+                                        cloudStatus = "Téléchargement de " + entry.name + "..."
+                                        scope.launch {
+                                            runCatching {
+                                                withContext(Dispatchers.IO) {
+                                                    downloadAndOpenRemoteFile(remote, remotePath, entry)
+                                                }
+                                            }.onSuccess {
+                                                cloudStatus = "Fichier disponible dans le cache local. Ouverture demandée à Android."
+                                            }.onFailure {
+                                                cloudStatus = "Téléchargement impossible : " + (it.localizedMessage ?: "erreur inconnue")
+                                            }
+                                        }
+                                    }
                                 }) {
-                                    Text((if (entry.isDirectory) "📁 " else "📄 ") + entry.name + if (entry.size.isNotEmpty()) " · " + entry.size else "")
+                                    Text((if (entry.isDirectory) "📁 " else "📥 ") + entry.name + if (entry.size.isNotEmpty()) " · " + entry.size else "")
                                 }
                             }
                         }
