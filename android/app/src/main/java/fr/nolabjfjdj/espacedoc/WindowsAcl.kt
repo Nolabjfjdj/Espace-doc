@@ -64,7 +64,7 @@ private fun normalizeAclPath(path: String): String {
 
 private fun parseWindowsDacl(sddl: String): WindowsDacl {
     val ownerMatch = Regex("(?:^|)O:([^GDS]+)").find(sddl)
-    val owner = ownerMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }?.let(::resolveWindowsSid)
+    val owner = ownerMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }?.let { resolveWindowsSid(it) }
     val daclIndex = sddl.indexOf("D:")
     if (daclIndex < 0) return WindowsDacl(false, false, owner, emptyList())
     val saclIndex = sddl.indexOf("S:", daclIndex + 2)
