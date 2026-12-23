@@ -90,7 +90,8 @@ class MainActivity : ComponentActivity() {
                     importRcloneConfig = ::importRcloneConfig,
                     listRemoteEntries = ::listRemoteEntries,
                     loadSavedRemotes = ::loadSavedRemotes,
-                    downloadRemoteFile = ::downloadAndOpenRemoteFile
+                    downloadRemoteFile = ::downloadAndOpenRemoteFile,
+                    synchronizeFolders = ::synchronizeFolders
                 )
             }
         }
@@ -240,6 +241,11 @@ class MainActivity : ComponentActivity() {
         CloudDownloadManager(this).downloadAndOpen(remoteName, remotePath, entry, aclManifest)
     }
 
+    private fun synchronizeFolders(treeUri: Uri, remoteName: String, remotePath: String): String {
+        if (!rcloneInitialized) initializeRclone(decryptRcloneConfig() ?: throw IllegalStateException("Importe d’abord un fichier rclone.conf"))
+        return BidirectionalSync(this).synchronize(treeUri, remoteName, remotePath)
+    }
+
     private fun loadSavedTree(): Uri? {
         val value = getSharedPreferences("storage", Context.MODE_PRIVATE)
             .getString("tree_uri", null) ?: return null
@@ -329,7 +335,8 @@ private fun QuestHome(
     importRcloneConfig: (Uri) -> List<String>,
     listRemoteEntries: (String, String) -> List<CloudEntry>,
     loadSavedRemotes: () -> List<String>,
-    downloadRemoteFile: (String, String, CloudEntry) -> Unit
+    downloadRemoteFile: (String, String, CloudEntry) -> Unit,
+    synchronizeFolders: (Uri, String, String) -> String
 ) {
     var apps by remember { mutableStateOf(loadApps()) }
     var status by remember { mutableStateOf("Choisis un APK pour lancer l’installation système.") }
@@ -474,6 +481,19 @@ private fun QuestHome(
                         }
                         selectedRemote?.let { remote ->
                             Text(remote + ":/" + remotePath, style = MaterialTheme.typography.bodyMedium)
+                            if (selectedTree != null) {
+                                Button(onClick = {
+                                    cloudStatus = "Synchronisation en cours..."
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                synchronizeFolders(selectedTree!!, remote, remotePath)
+                                            }
+                                        }.onSuccess { cloudStatus = it }
+                                            .onFailure { cloudStatus = "Synchronisation interrompue : " + (it.localizedMessage ?: "erreur inconnue") }
+                                    }
+                                }) { Text("Synchroniser avec le dossier local") }
+                            }
                             if (remotePath.isNotEmpty()) {
                                 Button(onClick = {
                                     remotePath = remotePath.substringBeforeLast('/', "")
