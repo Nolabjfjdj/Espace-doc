@@ -89,7 +89,8 @@ class MainActivity : ComponentActivity() {
                     openLocalFile = ::openLocalFile,
                     importRcloneConfig = ::importRcloneConfig,
                     listRemoteEntries = ::listRemoteEntries,
-                    loadSavedRemotes = ::loadSavedRemotes
+                    loadSavedRemotes = ::loadSavedRemotes,
+                    downloadRemoteFile = ::downloadAndOpenRemoteFile
                 )
             }
         }
@@ -327,7 +328,8 @@ private fun QuestHome(
     openLocalFile: (Uri, String) -> Unit,
     importRcloneConfig: (Uri) -> List<String>,
     listRemoteEntries: (String, String) -> List<CloudEntry>,
-    loadSavedRemotes: () -> List<String>
+    loadSavedRemotes: () -> List<String>,
+    downloadRemoteFile: (String, String, CloudEntry) -> Unit
 ) {
     var apps by remember { mutableStateOf(loadApps()) }
     var status by remember { mutableStateOf("Choisis un APK pour lancer l’installation système.") }
@@ -497,7 +499,7 @@ private fun QuestHome(
                                         scope.launch {
                                             runCatching {
                                                 withContext(Dispatchers.IO) {
-                                                    downloadAndOpenRemoteFile(remote, remotePath, entry)
+                                                    downloadRemoteFile(remote, remotePath, entry)
                                                 }
                                             }.onSuccess {
                                                 cloudStatus = "Fichier disponible dans le cache local. Ouverture demandée à Android."
