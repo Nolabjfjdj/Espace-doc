@@ -212,3 +212,18 @@ fun windowsAclAllowsRead(path: String, isDirectory: Boolean, manifest: WindowsAc
     }
     return false
 }
+
+fun windowsAclAllowsWrite(path: String, isDirectory: Boolean, manifest: WindowsAclManifest): Boolean {
+    val dacl = effectiveWindowsDacl(path, isDirectory, manifest.entries)
+    if (!dacl.present || dacl.nullDacl) return true
+    var remaining = 0x00000002
+    for (ace in dacl.aces) {
+        if (ace.flags.contains("IO")) continue
+        val (allowMatch, denyMatch) = aceMatches(ace, manifest.principal, dacl.owner)
+        val mask = expandGenericMask(ace.mask)
+        if (ace.type == "D" && denyMatch && (mask and remaining) != 0) return false
+        if (ace.type == "A" && allowMatch) remaining = remaining and mask.inv()
+        if (remaining == 0) return true
+    }
+    return false
+}
