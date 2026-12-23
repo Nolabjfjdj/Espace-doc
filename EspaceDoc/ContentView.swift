@@ -1,6 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private extension UTType {
+    static let rcloneConfig = UTType(filenameExtension: "conf", conformingTo: .data) ?? .data
+}
+
 struct ContentView: View {
     var registrationMessage: String = ""
 
@@ -78,7 +82,7 @@ struct ContentView: View {
                 .disabled(isImporting)
                 .fileImporter(
                     isPresented: $showingImporter,
-                    allowedContentTypes: [.data],
+                    allowedContentTypes: [.rcloneConfig],
                     allowsMultipleSelection: false,
                     onCompletion: handleImport
                 )
