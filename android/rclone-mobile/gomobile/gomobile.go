@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config"
@@ -60,4 +62,45 @@ func RcloneReadACLManifest(remote string) *RcloneRPCResult {
 		return &RcloneRPCResult{Output: err.Error(), Status: 500}
 	}
 	return &RcloneRPCResult{Output: string(data), Status: 200}
+}
+
+func RcloneDownloadFile(remote string, remotePath string, localPath string) *RcloneRPCResult {
+	ctx := context.Background()
+	f, err := fs.NewFs(ctx, remote)
+	if err != nil {
+		return &RcloneRPCResult{Output: err.Error(), Status: 500}
+	}
+	o, err := f.NewObject(ctx, remotePath)
+	if err != nil {
+		return &RcloneRPCResult{Output: err.Error(), Status: 500}
+	}
+	rc, err := o.Open(ctx)
+	if err != nil {
+		return &RcloneRPCResult{Output: err.Error(), Status: 500}
+	}
+	defer rc.Close()
+	if err := os.MkdirAll(filepath.Dir(localPath), 0700); err != nil {
+		return &RcloneRPCResult{Output: err.Error(), Status: 500}
+	}
+	tempPath := localPath + ".part"
+	_ = os.Remove(tempPath)
+	out, err := os.OpenFile(tempPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	if err != nil {
+		return &RcloneRPCResult{Output: err.Error(), Status: 500}
+	}
+	_, copyErr := io.Copy(out, rc)
+	closeErr := out.Close()
+	if copyErr != nil {
+		_ = os.Remove(tempPath)
+		return &RcloneRPCResult{Output: copyErr.Error(), Status: 500}
+	}
+	if closeErr != nil {
+		_ = os.Remove(tempPath)
+		return &RcloneRPCResult{Output: closeErr.Error(), Status: 500}
+	}
+	if err := os.Rename(tempPath, localPath); err != nil {
+		_ = os.Remove(tempPath)
+		return &RcloneRPCResult{Output: err.Error(), Status: 500}
+	}
+	return &RcloneRPCResult{Output: localPath, Status: 200}
 }
